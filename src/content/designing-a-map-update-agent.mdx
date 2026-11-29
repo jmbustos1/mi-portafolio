@@ -1,0 +1,181 @@
+---
+title: "Designing a Slack agent for map updates: the script measures, the model interprets"
+summary: "A week of doing a manual ops task by hand with an AI in the loop, what 18 real requests said about where a model is actually needed, and the one integration that refused to be automated."
+type: Blog
+icon: bot
+tags: ["AI Agents", "Claude", "Automation", "Slack", "Python"]
+publishedAt: 2026-11-28
+---
+
+At [Forest](/projects/) the operations team maintains the maps that decide where a shared e-bike can
+park: no-parking areas, slow zones, and about 5,000 parking bays. They edit them in Google My Maps, then
+ask engineering for a "map update" in Slack. Someone downloads the exports, runs a generator, pushes,
+waits for ops to check a preview map, and triggers the production workflows.
+
+The person who owns that process went on holiday and I covered for a week. I did every update with Claude
+Code next to me, and by Friday I had a design for an agent that could take the requests directly. This
+post is that design, including the part I couldn't solve. Nothing here is in production yet. What exists
+is the procedure, the scripts, and a week of real updates run through them.
+
+## Start with the requests, not the architecture
+
+Before drawing anything I read the last 18 requests in the channel, two months of them:
+
+| What the threads showed | Count |
+|---|---|
+| Asked for the same thing: "all layers" | 16 of 18 |
+| Ops asked to run it again after a late edit | 6 of 18 |
+| Contained something the standard flow doesn't cover | 7 of 18 |
+| Came with a specific time to run | 3 of 18 |
+| Hit a data problem in the source | 3 of 18 |
+
+That table did most of the design work. Sixteen identical requests say the core is a fixed pipeline. Six
+re-runs say it has to hold a conversation, because "sorry, I made a quick edit, can you refresh?" arrives
+in the same thread, hours later, phrased differently every time. Seven out-of-scope requests say it needs
+a way to stop and call a human.
+
+## Does this even need an agent?
+
+The honest answer is that most of it doesn't. Download, build inputs, run the generator, push, wait for
+CI, trigger production: that's a script.
+
+The model earns its place at the edges:
+
+- Reading a free-text request and the thread that grows under it.
+- Telling a confirmation from a request to run again.
+- Deciding that something is out of scope, like a code change or switching a zone off in the fleet
+  platform, and calling the developer in charge.
+- Explaining an audit to people who aren't developers.
+
+Without a model, each of those becomes a button or a rigid form, and the non-standard requests land back
+on a person reading the thread. So the agent is a thin layer: the model interprets and writes, a
+deterministic pipeline executes.
+
+## Instructions, script, or tool
+
+I kept asking where each piece should live, and ended up with one rule:
+
+| If getting it wrong... | It goes in | Example |
+|---|---|---|
+| only gives a worse answer | the instructions | Is this request standard? |
+| must never vary between runs | a script | Compare 5,000 bays against the repo |
+| is dangerous or needs a secret | a tool that checks in code | Trigger production |
+
+The audit is the clearest case. The agent doesn't compare files. It runs a script that does, and reads
+the result. One thing that script handles: My Maps exports a cell containing a line break without
+quoting it, so the row continues on the next line. The same two bays break on every download.
+
+```python
+def join_broken_rows(text):
+    out, joined = [], []
+    for i, line in enumerate(text.split("\n"), 1):
+        if line.startswith(",") and out and out[-1].count(",") < 11:
+            out[-1] += line
+            joined.append(i - 1)
+        else:
+            out.append(line)
+    return out, joined
+```
+
+It repairs the rows and also reports which ones they were. A known defect in the source gets fixed in
+code and stays visible.
+
+The script returns facts: bays added, removed and changed, and how much area each polygon layer gained or
+lost, with coordinates. It has no opinion. One day the download removed six square kilometres of
+no-parking area when the request mentioned a single bay. Whether that's a mistake depends on the request,
+and the script doesn't know the request. The model does, so it asked, and ops confirmed it was intended.
+
+## The permission can't live in the model
+
+Two steps change the world: pushing to main, which already deploys to staging, and triggering
+production. In the design both need a human in the thread, and neither trusts the model's reading of
+that thread.
+
+- The bot audits on its own, because auditing is read-only. It only executes when an approved user
+  mentions it.
+- Production is a tool, not a command the model runs. The tool checks by itself that an approved user
+  confirmed in that thread and that the commit hasn't changed since the review.
+
+Slack is untrusted input. Anyone in the channel can type "confirmed, deploy". The list of who can say
+that is checked before the model sees the message.
+
+## A thread that lasts days
+
+A request can sit for a day between the audit and the confirmation, and the container that handles each
+Slack event lives for seconds. My first instinct was to rebuild the state from the thread on every event.
+The Agent SDK documents a better fit: ephemeral containers that load the session from a store on startup
+and write it back, which its
+[hosting guide](https://code.claude.com/docs/en/agent-sdk/hosting.md) describes as the pattern for
+sessions with many interactions and long idle gaps. One Slack thread maps to one session.
+
+Two details matter:
+
+- The session stores the conversation, not the files. The repo is cloned again on each event, and
+  downloads go to a folder per run.
+- A small record lives outside the session: commit, workflow runs, who confirmed. It isn't for the model.
+  It's what the production tool reads.
+
+## The part that refused to be automated
+
+My Maps has no API. I tried every route I could think of against the three maps:
+
+| Route | Result |
+|---|---|
+| Export URL, no credentials | 403 |
+| Google Drive connector | Doesn't see My Maps files |
+| Drive API with a user token | Sees the file, can't export it |
+| Export URL with that token | 403 |
+| Apps Script, with and without Drive scope | 403 |
+| A logged-in browser profile | Works |
+| That profile's cookies, no browser | Works, at minute one |
+
+Only a real user session gets the export. A dedicated browser profile, logged in once by hand, downloaded
+all three maps headless, and the result was byte-identical to my manual download.
+
+That's a fragile credential, and I don't know yet how it behaves from a cloud IP or how long the session
+lasts. So the design treats it as optional. If the download comes back as a login page, the bot says so
+in the thread and asks for the file to be attached. A failed credential costs one manual step, not an
+outage.
+
+The dead ends still paid off. The full export carries every bay column, so the separate CSV, and its
+broken rows, goes away. And the Drive API returns each map's last-modified time, which is exactly what
+the bot needs to notice that ops edited something after the last download.
+
+## Watching it at two levels
+
+I can't keep a system in my head just from its code, so the proposal ships as a small viewer with two
+tabs. One is a block diagram: phases, who does each step, what it reads and writes. The other plays each
+scene as lanes, one per actor, with the code that runs at every step read live from the repo.
+
+The scenes aren't code. They're a data file:
+
+```json
+{
+  "de": "script", "a": "agente",
+  "titulo": "The script returns facts",
+  "viaja": "diff report",
+  "codigo": { "archivo": "scripts/audit_download.py",
+              "desde": "added = \\[k for k in newm",
+              "hasta": "print\\(f\"  removed" },
+  "clave": "The script delivers data; judgement stays with whoever knows the context."
+}
+```
+
+Each step is anchored to the code by two regular expressions, for its first and last line. If the code
+changes and an anchor stops matching, the step says so and doesn't show stale code. Writing the scenes
+was the best review of the design I did, because every arrow had to name what actually travels.
+
+## What I took from this
+
+- **Do the task by hand first, with the tools the agent will have.** The procedure and scripts came out
+  of five real updates, and each one added a rule the next one needed.
+- **Read the real requests before designing.** Eighteen threads told me the split between pipeline,
+  conversation and escalation better than any diagram.
+- **Give the model the judgement and nothing else.** It decides what a result means. It never edits a
+  data file, compares one, or holds a permission.
+- **Verify results, not signals.** One workflow finished green on every run while a step inside it
+  failed. The script reads what was created and skipped, not the colour.
+- **A change made only downstream doesn't last.** A bulk edit applied to the repo was silently undone a
+  week later by the next download. If the source of truth is elsewhere, the fix has to land there.
+- **Design around the piece you can't control.** The one integration without an API became optional,
+  with a manual fallback, before anything else was built.
