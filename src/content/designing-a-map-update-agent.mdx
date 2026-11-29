@@ -144,8 +144,28 @@ the bot needs to notice that ops edited something after the last download.
 ## Watching it at two levels
 
 I can't keep a system in my head just from its code, so the proposal ships as a small viewer with two
-tabs. One is a block diagram: phases, who does each step, what it reads and writes. The other plays each
-scene as lanes, one per actor, with the code that runs at every step read live from the repo.
+tabs. One is a block diagram: phases, who does each step, what it reads and writes.
+
+<AnimatedFigure
+  src="/_static/blogs/map-update-agent/viewer-pipeline.jpg"
+  poster="/_static/blogs/map-update-agent/viewer-pipeline.jpg"
+  width={1440}
+  height={900}
+  alt="Screenshot of the viewer's pipeline tab, in Spanish. A row of input blocks (the Slack form, My Maps, the repo, approved users) feeds a first phase called audit, with five blocks in order: receive the event, download My Maps, compare against the repo, classify and summarize, and post in the thread. Each block lists what it reads and what it produces. Blocks not built yet have dashed borders. The block for the agent that classifies the request is highlighted as step 5 of 15."
+  caption="The macro view: who does each step, what it reads and what it leaves. Dashed blocks aren't built yet."
+/>
+
+The other plays each scene as lanes, one per actor, with the code that runs at every step read live from
+the repo.
+
+<AnimatedFigure
+  src="/_static/blogs/map-update-agent/viewer-lanes.jpg"
+  poster="/_static/blogs/map-update-agent/viewer-lanes.jpg"
+  width={1440}
+  height={900}
+  alt="Screenshot of the viewer's patterns tab, in Spanish. On the left, four lanes (ops, agent, script, sources) with nine numbered steps drawn as arrows between lanes, each labeled with what travels. Step 3 is highlighted: an arrow from sources to script labeled CSV of bays. On the right, the detail of that step: a short explanation, a takeaway, the Python function join_broken_rows with its file and line number, and a sample of a row split across two lines."
+  caption="The low-level view of the audit scene. The code on the right is read from the repo, not pasted."
+/>
 
 The scenes aren't code. They're a data file:
 
