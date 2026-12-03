@@ -1,5 +1,6 @@
 export const LINKS = {
   RESUME:
-    "https://drive.google.com/file/d/1glBnM2PTnlXDSY1tIDNFGACEd0Ggb4rp/view?usp=sharing",
+    // CV en inglés de dos páginas, sin dirección ni teléfono (la versión web).
+    "/cv/Jose_Bustos_CV_EN.pdf",
   CAL_COM: "",
 };
