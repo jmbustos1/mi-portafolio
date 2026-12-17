@@ -54,7 +54,7 @@ tried it. This is where each ladder stands:
 
 | Element | How it's solved | Where we are |
 |---|---|---|
-| Characters | Concept image, then Tripo for model and rig, then a Blender pass | One character done; accessories and a second faction are next |
+| Characters | Concept image, then Tripo for model and rig | One character done; the Blender clean-up pass, accessories and a second faction are next |
 | Body animation | Preset library first, key-pose gestures for what the library lacks | Run, slash and hurt from presets; one spell gesture written by hand |
 | Spell effects | Code only: ribbons, particles and shaders, built from two concept sheets | Two spells, lightning and wind |
 | Textures and surfaces | CC0 photo-scanned materials with relief and roughness maps | Brick, marble, moss, mud, planks |
@@ -69,6 +69,24 @@ Textures deserve a line, because they were the first lesson. My first board look
 game, and the reason wasn't the modelling. The free pack's models used one tiny flat-colour texture, so
 the light had nothing to reveal. Swapping in materials with a relief map and a roughness map changed the
 whole room without adding a single polygon.
+
+## The whole pipeline on one page
+
+Put together, the recipes look like this. Each row is one kind of asset, and the colour says who does
+each step.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/asset-pipeline-diagram.png"
+  poster="/_static/blogs/game-art-toolbox/asset-pipeline-diagram.png"
+  width={2400}
+  height={1296}
+  alt="A flow diagram with seven rows, each reading left to right and ending in a box labelled Game. Character: concept image, model and texture from Tripo, skeleton, animations, and a planned Blender normalising step. Solid prop: single-object image, Tripo model, Blender script making a family of variants, ground-blend shader. Tree foliage: branch sheet, cut-out and atlas script, branches hung on the trunk, wind and low-pass. Plants and banners: art sheet, cut-out script, clumps of cards, wind and ground blend. Spell effect: two concept sheets, spec sheet, ribbons and shaders, shared air mass. Surfaces: free material library, download script, material. Terrain, water and light: a real reference photo, a concept panorama, terrain as a formula, water and mist shaders. Below, a review loop of six steps: capture, the agent looks, measure if it moves, I look and say what's wrong, fix one thing and compare, write it down."
+  caption="Amber steps are generative and need my approval one by one. Blue and green steps are scripts and code, and repeat exactly."
+/>
+
+Two things stand out when it's drawn. The generative steps are all at the left edge, so a bad result is
+cheap to reject before anything is built on it. And every row ends in the same review loop, which is
+where most of the time actually goes.
 
 ## Code versus the generator
 
@@ -133,6 +151,34 @@ The steady-state sheet taught the most important thing. Across its frames the bo
 shape, and only the details change. Mine was replacing the whole shape every frame, which reads as noise
 and not as an object.
 
+This is the prompt for the phase sheet, translated from the Spanish I work in. The parts in brackets
+change per spell; the rest is what makes the sheet usable, so it stays:
+
+```text
+Breakdown sheet for a video game effect: [THE SPELL, e.g. "a violet lightning
+spell cast from the palm of the hand"].
+
+Format: one landscape image on a black background, split into 4 rows.
+Each row is a phase, with its name and duration on the left:
+  1. Charge (0.8 s)
+  2. Release (0.4 s)
+  3. Travel and impact (1.0 s)
+  4. Residue (1.2 s)
+Each row holds 6 to 8 consecutive, numbered frames showing that phase from
+start to finish, with gradual changes from one frame to the next.
+
+Content: [WHO CASTS IT AND ON WHAT]. In the residue phase, show only the
+ground with the mark that is left and how it fades.
+
+Style: realistic dark fantasy, dramatic lighting, the effect as the only
+strong light source. Show smoke, sparks and particles. Make the change of
+colour visible across the effect: [COLOURS].
+```
+
+The second prompt asks for a grid of 32 numbered frames of the body of the effect alone, on pure black,
+and contains the sentence that mattered most: "the overall shape is kept from one frame to the next;
+what changes is the intensity, the thickness, the colour and the fine detail."
+
 ## Why it looked fake, and the convolution
 
 It took many rounds of me saying what was wrong. Looking back, every complaint pointed at the same
@@ -155,6 +201,27 @@ w        white noise, one sample per point of the bolt
 K_wide   a wide kernel: long swells, a thick stretch, then a thin neck
 K_short  a short kernel: fine grain
 stretch  restores the contrast that averaging flattened
+```
+
+In the repo it's a dozen lines, and every effect uses them. Identifiers are in Spanish, as I write them:
+
+```gdscript
+## Convolution: each output value is the weighted mean of its neighbours.
+static func convolucionar(senal: Array, nucleo: Array) -> Array:
+	var salida: Array = []
+	var mitad := nucleo.size() / 2
+	var total := 0.0
+	for k in nucleo:
+		total += k
+	for i in senal.size():
+		var suma := 0.0
+		for j in nucleo.size():
+			suma += float(senal[clampi(i + j - mitad, 0, senal.size() - 1)]) * float(nucleo[j])
+		salida.append(suma / total)
+	return salida
+
+const NUCLEO_ANCHO := [1.0, 3.0, 6.0, 9.0, 10.0, 9.0, 6.0, 3.0, 1.0]   # lightning
+const NUCLEO_SUAVE := [1.0, 2.0, 4.0, 7.0, 10.0, 13.0, 15.0, 16.0, 15.0, 13.0, 10.0, 7.0, 4.0, 2.0, 1.0]   # wind
 ```
 
 Raw noise would make the thickness jump with no meaning. Two kernels give variation at two scales at
@@ -220,6 +287,29 @@ The density lives in a texture that feeds back into itself every frame. Each poi
 the velocity and takes the smoke that was there. The vortices lose strength and their cores widen, which
 stands in for viscosity. Because the turbulence is a curl, it's divergence-free by construction.
 
+The velocity field is one small function in the simulation shader:
+
+```glsl
+vec2 velocidad(vec2 p) {
+	vec2 v = vec2(0.0);
+	for (int i = 0; i < n_remolinos; i++) {
+		vec2 d = p - remolinos[i].xy;
+		// A vortex with a core: the speed doesn't blow up at the centre.
+		v += vec2(d.y, -d.x) * (remolinos[i].z / (6.2832 * (dot(d, d) + remolinos[i].w * remolinos[i].w)));
+	}
+	// Divergence-free turbulence: the curl of a noise potential.
+	float e = 0.25;
+	float dx = potencial(p + vec2(e, 0.0)) - potencial(p - vec2(e, 0.0));
+	float dy = potencial(p + vec2(0.0, e)) - potencial(p - vec2(0.0, e));
+	v += vec2(dy, -dx) * (turbulencia / (2.0 * e));
+	return v;
+}
+
+// Advection: take the density from where the air is coming from.
+vec2 atras = SCREEN_UV - velocidad(p) * dt / tam_mundo;
+vec3 d = texture(previo, atras).rgb;
+```
+
 What this skips is the pressure step, the expensive part of a real solver. So the smoke doesn't flow
 around characters or bounce off walls. It passes through them. At this camera distance I couldn't tell.
 
@@ -235,6 +325,31 @@ around characters or bounce off walls. It passes through them. At this camera di
 Three corrections here were all the same mistake in different clothes. Recycled particles, a perfectly
 smooth simulated mass, and three stacked copies of the same smoke sheet each repeated one piece. The fix
 each time was to stop repeating a piece and move to something continuous that varies.
+
+## The smoke that didn't belong to the lightning
+
+The air mass was built for the wind, and reusing it for the lightning's smoke looked like a free win. It
+took seven rounds, and it's the clearest example I have of how the loop actually goes. Each row is
+something I said, what was really happening, and what fixed it.
+
+| What I said | What was happening | The fix |
+|---|---|---|
+| "I don't see any difference" | Only part of the old particle smoke had been replaced. The glowing haze, the part you actually see, was still the old system | Remove every use of the old system, then compare before and after side by side |
+| "It looks like a mass of another element" | It was the wind's neutral smoke with a violet tint | Its own material inside the same simulation: violet matter, much rougher, with veins of light |
+| "I can see repeated patterns" | Four causes at once: noise fixed in space, aligned octaves, identical sources, regular spacing | A new seed per cast, octaves rotated against each other, a seed per source, irregular amounts |
+| "It piles up on the enemies and not along the bolt" | The simulation accepted fourteen smoke sources per frame and silently dropped the rest. With three chained bolts, the long one lost | Raise the limit, and emit many small sources along the whole bolt |
+| "It's a cloud beside the bolt" | The smoke persisted inside a round blob centred on the bolt | Persist inside a narrow tube that follows the bolt's curve |
+| "There's a straight vertical line in the flicker" | The light switched on by zones chosen from the ground position only, so whole columns lit up | Noise in three dimensions. Inside a volume, anything that varies in two becomes columns |
+| "It still isn't attached to the bolt" | The smoke rose from the floor. From a camera looking down, it drew like a shadow under the bolt | Float it in a band at the bolt's own height |
+
+The wind's mist had already given me the same lesson in another form. I asked to make it less dense, the
+agent halved a number, and I said it looked exactly the same. It did: the centre of the mass had so much matter that it was
+still hitting the opacity cap, so halving only thinned the edges. The fix was to lower the cap and
+compress the top of the range.
+
+Two things came out of this that I now apply everywhere. Keep **how it moves** in the simulation and
+**how visible it is** in the drawing, so that once the motion is approved you can turn the presence down
+without touching it. And "attached to the effect" has three axes: along it, across it, and in height.
 
 ## A scene is a split, not a generation
 
@@ -294,6 +409,13 @@ script computes, per pixel, the second difference in time:
 flicker(x) = mean over t of | I(x, t−1) − 2·I(x, t) + I(x, t+1) |
 ```
 
+The script is one line of NumPy over the stack of frames:
+
+```python
+# pila: the burst as an array of shape (frames, height, width), in grey
+parpadeo = np.abs(pila[2:] - 2 * pila[1:-1] + pila[:-2]).mean(axis=0)
+```
+
 Smooth motion nearly cancels out. A point that switches on and off does not.
 
 <AnimatedFigure
@@ -342,6 +464,22 @@ colour the ground has at a point.
   alt="The same rock on grass beside a pond, twice. On the left the rock has a hard outline against the grass. On the right its lower half and top fade into the grass colour, so it looks half buried."
   caption="Without and with blending. The rock asks the terrain what colour it is underneath."
 />
+
+The core of that shader is short. The object computes its own colour, asks for the ground's, and mixes
+them by height with a noisy edge:
+
+```glsl
+float h = relieve(punto.xz);                               // ground height here
+vec3 suelo = color_del_suelo(vec3(punto.x, h, punto.z), orilla);
+
+// Full blend at ground level, none above the band. Two scales of noise make
+// the ground "climb" further in some places than in others.
+float irregular = (fbm(punto.xz * 2.1 + punto.y * 1.3) - 0.5) * banda * 1.1
+                + (fbm(punto.xz * 8.0 + 5.0) - 0.5) * banda * 0.35;
+float t = 1.0 - smoothstep(0.0, banda, punto.y - h + irregular);
+
+ALBEDO = mix(propio, suelo, t);
+```
 
 ## How it's organised
 
