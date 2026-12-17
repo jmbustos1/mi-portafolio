@@ -108,8 +108,40 @@ technical drawing. The generated one has wear, uneven blocks and a silhouette no
 game camera the code version is fine for architecture, crates and anything geometric. Faces, cloth,
 creatures and anything that needs a hand-made gesture go to the generator.
 
-The surprise came later: the generated arch became more useful as raw material. A Blender script turned
-that one model into a family of six ruins, each broken and tilted differently.
+## One model, a family
+
+The surprise came later: the generated arch was more useful as raw material than as an arch. A Blender
+script takes one model and a seed and returns a family of variants, changing whatever makes sense for
+that kind of object.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/one-model-a-family.jpg"
+  poster="/_static/blogs/game-art-toolbox/one-model-a-family.jpg"
+  width={1302}
+  height={470}
+  alt="On the left, a single weathered stone arch standing on a dark floor. On the right, a grassy field seen from above with six different ruins made from it lined up: short broken pillars, leaning columns and two half-collapsed arches. Behind them, a row of eight boulders of different shapes and sizes."
+  caption="Left: the one arch Tripo generated, 120 credits. Right: six ruins made from it by script, and eight rocks from a single free model."
+/>
+
+| Recipe | What it varies | Used for |
+|---|---|---|
+| `roca` | Size, free rotation, dents | Boulders |
+| `ruina` | The same, plus breaking pieces off and tilting | Ruins from the arch |
+| `arbol` | Height, girth, twist of the trunk, bend. Never breaks | Six pines from one pine |
+| `construccion` | Almost nothing: a little size, seating and tone | Huts, silos |
+
+```bash
+blender -b --python tools/blender/variantes.py -- pine.glb pinos --tipo arbol --n 6 --alto 9 --semilla 7
+```
+
+It also sets the final height, seats the object on the ground and shrinks the textures, since every
+variant carries its own copy: six trees went from 118 MB to 13. The same seed always gives the same
+family, so it's a build step and not a creative one.
+
+The limit is that these are variations, not new objects. It changes proportions, posture and tone. A pine
+is still that pine, and it won't invent a branch the original didn't have. But a forest made of six
+versions of one tree, each rotated and scaled when it's planted, doesn't read as copies, and it cost one
+generation.
 
 ## An effect is a musical note
 
