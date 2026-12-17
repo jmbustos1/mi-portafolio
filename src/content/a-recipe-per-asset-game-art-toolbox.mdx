@@ -1,0 +1,382 @@
+---
+title: "A recipe per asset: directing a game's art with an AI agent, convolutions and a bit of Navier–Stokes"
+summary: "I can't draw, model or animate, and I wanted a tactics game that doesn't look soulless. This is the toolbox I ended up with: one recipe per kind of asset, a lightning bolt that took many rounds to stop looking fake, and the measurement that finally let an agent that can't see motion fix a flicker."
+type: Blog
+icon: gamepad
+tags: ["Game Dev", "Godot", "Shaders", "AI Agents", "Claude", "Blender"]
+publishedAt: 2026-12-17
+---
+
+I'm building a turn-based tactics game in Godot, with Claude Code writing almost all of it. I set one
+rule before starting: if it plays well but looks soulless, it isn't worth finishing. So the first weeks
+weren't about gameplay. They were about finding out whether one person who can't draw, model or animate
+can direct art to a standard he'd accept.
+
+This post is the method that came out of that. There's no game yet: there's a test board, one character,
+two spells and a swamp. What exists is a toolbox with a recipe for each kind of asset, and a journal of
+42 entries recording what worked and what I got wrong.
+
+## The split
+
+The first thing I had to learn was who is good at what. Asking one tool for everything gave me the
+blocky look of a free asset pack and nothing I could iterate on.
+
+| Piece | Who makes it | Nature |
+|---|---|---|
+| Concept art | An image model, from my direction | Generative, varies every time |
+| 3D models of things with their own shape | [Tripo](https://www.tripo3d.ai/), from a single concept image | Generative |
+| Skeleton and common animations | Tripo's rig and preset library | Predicted, then prerecorded |
+| Normalising models and making variants | Blender scripts | Deterministic |
+| Shaders, effects, lighting, movement, placement | The agent's code | Deterministic |
+| Stone, wood, moss surfaces | [Poly Haven](https://polyhaven.com/), CC0 | Free |
+
+The generative steps are where things drift, so they're the ones I approve one by one. Everything after
+them is code, and code repeats.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/character-concept-and-model.jpg"
+  poster="/_static/blogs/game-art-toolbox/character-concept-and-model.jpg"
+  width={1573}
+  height={640}
+  alt="On the left, a concept painting of a mechanic in a leather vest with one armoured shoulder, standing front-on with arms slightly apart on a plain background. On the right, the same character as a rigged 3D model standing on a dark stone game board under warm light."
+  caption="One concept image in, one rigged and animated character out: 175 credits, about $1.75."
+/>
+
+The whole experiment so far has cost $10 of Tripo credits. A character is 120 credits for the model, 25
+for the rig and 10 per animation. The concept image decides almost everything: full body, front view,
+arms away from the torso, plain background, nothing in the hands.
+
+## The toolbox, element by element
+
+The toolbox is a document in the repo. For each thing a game needs it lists a ladder, from the cheapest
+solution to the most custom one, with what I have to hand over at each rung and whether we've actually
+tried it. This is where each ladder stands:
+
+| Element | How it's solved | Where we are |
+|---|---|---|
+| Characters | Concept image, then Tripo for model and rig, then a Blender pass | One character done; accessories and a second faction are next |
+| Body animation | Preset library first, key-pose gestures for what the library lacks | Run, slash and hurt from presets; one spell gesture written by hand |
+| Spell effects | Code only: ribbons, particles and shaders, built from two concept sheets | Two spells, lightning and wind |
+| Textures and surfaces | CC0 photo-scanned materials with relief and roughness maps | Brick, marble, moss, mud, planks |
+| Scenery | Art sheets cut into cards, geometry by code, a few generated models | One swamp |
+| Lighting | Time of day, lights that only touch the units, light cast by the effects | Dusk and a cooler morning, switchable |
+| Anchoring | Objects blend into the ground they stand on | Working, see below |
+| Sound | Planned as layers, like the effects: attack, body, tail, varied on each play | Nothing yet |
+| Music | I'm doing it separately | Nothing yet |
+| Interface and portraits | Last, on purpose | Nothing yet |
+
+Textures deserve a line, because they were the first lesson. My first board looked like a block-building
+game, and the reason wasn't the modelling. The free pack's models used one tiny flat-colour texture, so
+the light had nothing to reveal. Swapping in materials with a relief map and a roughness map changed the
+whole room without adding a single polygon.
+
+## Code versus the generator
+
+To find the real border between what the agent should build and what's worth paying a generator for, we
+made the same two objects both ways: a sword and a stone arch.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/code-versus-generator.jpg"
+  poster="/_static/blogs/game-art-toolbox/code-versus-generator.jpg"
+  width={1000}
+  height={760}
+  alt="Two pointed stone arches and two swords on a candlelit stone floor. The arch and sword on the left, labelled as made by code, are clean and regular: even brickwork and a plain straight blade. The pair on the right, labelled Tripo, are irregular: a thick weathered arch of uneven blocks and a sword with an ornate guard and pommel."
+  caption="Left: built by code in Blender. Right: generated by Tripo from a short description."
+/>
+
+The agent doesn't generate images or meshes. It writes a Blender script that builds them, which gives
+perfect consistency and very little expressiveness. The arch by code is correct and a bit cold, like a
+technical drawing. The generated one has wear, uneven blocks and a silhouette nobody specified. From the
+game camera the code version is fine for architecture, crates and anything geometric. Faces, cloth,
+creatures and anything that needs a hand-made gesture go to the generator.
+
+The surprise came later: the generated arch became more useful as raw material. A Blender script turned
+that one model into a family of six ruins, each broken and tilted differently.
+
+## An effect is a musical note
+
+Spells are pure code, and the first lightning bolt looked exactly like code: a zigzag of straight
+segments redrawn from scratch thirty times a second.
+
+What unlocked it was treating an effect like a note with an envelope. It has an anticipation, an attack,
+a body and a decay, and each part needs something different:
+
+| Part | In the lightning | Duration |
+|---|---|---|
+| Anticipation | A sphere charging in the hand | 0.8 s |
+| Attack | The flash on release | 0.4 s |
+| Body, the steady state | The sustained bolt | 0.85 s |
+| Decay | Glowing cracks, embers, smoke | 1.2 s |
+
+Then I asked the image model for two sheets instead of one pretty picture: one with numbered frames for
+every phase, and one for the steady state alone, since that's what the player looks at longest.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/lightning-concept-phases.jpg"
+  poster="/_static/blogs/game-art-toolbox/lightning-concept-phases.jpg"
+  width={1600}
+  height={800}
+  alt="A concept sheet with 28 numbered frames in four rows. Row one: a man charging a violet sphere in his open hand. Row two: the sphere bursting into a flash and a bolt. Row three: the bolt hitting an armoured enemy, with arcs crawling over it. Row four: glowing cracks on a floor tile fading from violet to red to nothing."
+  caption="The phase sheet. The agent built the spell from this and a second sheet for the steady state, without further questions."
+/>
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/lightning-concept-steady-state.jpg"
+  poster="/_static/blogs/game-art-toolbox/lightning-concept-steady-state.jpg"
+  width={1600}
+  height={800}
+  alt="A concept sheet showing a sustained lightning bolt across a sequence of frames. The main path of the bolt stays in place from frame to frame while its colour and intensity shift and small forks appear and vanish along it."
+  caption="The steady-state sheet: the same bolt over time."
+/>
+
+The steady-state sheet taught the most important thing. Across its frames the bolt keeps its overall
+shape, and only the details change. Mine was replacing the whole shape every frame, which reads as noise
+and not as an object.
+
+## Why it looked fake, and the convolution
+
+It took many rounds of me saying what was wrong. Looking back, every complaint pointed at the same
+two causes: something was **uniform**, or something changed **abruptly**.
+
+| What I said | What was uniform |
+|---|---|
+| "It has no texture" | The edge and the brightness along the bolt |
+| "It's too geometric" | The shape: straight segments, hard cuts between phases |
+| "The line is smooth" | The thickness: constant along its length |
+
+The last one is where the maths came in. I'm an electrical engineer, and I asked whether convolution
+could help. It could, but not the way I expected. Convolution on its own smooths. Texture appears when
+you apply it to noise, because the randomness acquires a shape and a scale:
+
+```text
+thickness(s) = base · stretch( (w ∗ K_wide)(s) + g · (w ∗ K_short)(s) )
+
+w        white noise, one sample per point of the bolt
+K_wide   a wide kernel: long swells, a thick stretch, then a thin neck
+K_short  a short kernel: fine grain
+stretch  restores the contrast that averaging flattened
+```
+
+Raw noise would make the thickness jump with no meaning. Two kernels give variation at two scales at
+once, one large and slow, one small and fast. That turned out to be the general cure, and it also became
+a way to describe a material. Lightning uses a tight kernel and high contrast. The wind spell I built
+next to test the recipe uses a wider kernel and low contrast, because air has no sharp edges.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/lightning-first-and-latest.jpg"
+  poster="/_static/blogs/game-art-toolbox/lightning-first-and-latest.jpg"
+  width={1800}
+  height={500}
+  alt="Two screenshots of chain lightning. On the left, the first version on a stone board: a thick white zigzag of straight segments. On the right, the current version in a swamp clearing: a thin violet bolt with curved, uneven strokes, short forks, sparks around both enemies and scorched tiles."
+  caption="The first chain lightning and the current one. Same spell, same damage numbers."
+/>
+
+## Animation: pay once, reuse
+
+An animation stores how each bone rotates over time, not the shape of the character. If two characters
+have the same bones, one animation serves both. That's the whole plan for keeping costs down: thirty
+characters with twenty animations each would be six hundred purchases, and with a shared skeleton it's
+twenty.
+
+Two decisions follow from that:
+
+- **Every humanoid gets the same rig,** with bone names compatible with Mixamo, so a free library stays
+  available as a second source.
+- **Animations are separate files.** The character is a 12 MB model; the hurt animation is a 473 KB file
+  with only the motion, added to the character when it loads. A new animation no longer means paying for
+  the old ones again.
+
+I haven't proven it yet. It needs a second character, and the viewer draws each skeleton with a
+fingerprint of its bones precisely so that the day it arrives I'll know at a glance whether they match.
+
+The library has limits. There was no spell-casting preset, so the casting gesture is ours: three or four
+key poses that say where each bone points, interpolated with some anticipation and overshoot. It works
+for arms and torso and goes stiff for whole-body motion. The preset I bought as a hit reaction turned
+out to be a fourteen-second fall, so the game plays its first moment and blends back to idle.
+
+One detail I like: the game doesn't know when a sword hits. It watches the speed of the attacking hand
+during the animation and treats the moment it peaks and starts to brake as the impact. No hand-marked
+timings, so any attack animation works.
+
+Still pending is secondary motion: cloth and hair that lag behind the body. The generated skeleton has
+no bones in the clothes, which is what the usual solutions need. The plan is a Blender script that marks
+the loose parts of a model, the ones far from any bone, and a shader that makes only those parts trail
+the movement. It isn't built.
+
+## Smoke that obeys something
+
+The wind spell needed air that moves like air, and my first version was recycled puffs. I asked whether
+we could follow Navier–Stokes. A full solver is a lot for a spell, so we took the part that buys the
+look and skipped the rest:
+
+```text
+∂ρ/∂t + (u · ∇)ρ = −kρ + S          the smoke is carried by the air, fades, and has sources
+
+u = Σ vortices + ∇ × ψ                point vortices shed by the spell, plus the curl of a noise field
+∇ · u = 0                             so the air swirls without piling up or thinning out
+```
+
+The density lives in a texture that feeds back into itself every frame. Each point looks upstream along
+the velocity and takes the smoke that was there. The vortices lose strength and their cores widen, which
+stands in for viscosity. Because the turbulence is a curl, it's divergence-free by construction.
+
+What this skips is the pressure step, the expensive part of a real solver. So the smoke doesn't flow
+around characters or bounce off walls. It passes through them. At this camera distance I couldn't tell.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/wind-arc.jpg"
+  poster="/_static/blogs/game-art-toolbox/wind-arc.jpg"
+  width={1350}
+  height={760}
+  alt="A character in a swamp clearing sweeping an arm, with a pale green crescent of thin curved strands leaving the hand and a soft cloud of mist around the caster, drifting in the direction of the sweep."
+  caption="The wind arc. The crescent is drawn strands; the mist is the simulated density, rendered as one ray-marched volume."
+/>
+
+Three corrections here were all the same mistake in different clothes. Recycled particles, a perfectly
+smooth simulated mass, and three stacked copies of the same smoke sheet each repeated one piece. The fix
+each time was to stop repeating a piece and move to something continuous that varies.
+
+## A scene is a split, not a generation
+
+For the first outdoor level I gave the image model a photo of a real bog and asked for the same place
+inside the game's world. From that panorama came sheets of elements, then single-object images for the
+3D generator.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/swamp-concept-and-scene.jpg"
+  poster="/_static/blogs/game-art-toolbox/swamp-concept-and-scene.jpg"
+  width={1800}
+  height={591}
+  alt="On the left, a concept painting of a bog at dusk with dark pools, sparse pines, a plank boardwalk with lanterns and a torn red banner with a gear emblem. On the right, the playable scene from above in morning light: green islets, dark blue pools, the same boardwalk and lanterns, a hut on stilts, a rusted silo, pines and low shrubs."
+  caption="The concept, and the scene so far. It's still less lush than the painting."
+/>
+
+Of ten kinds of element in the scene, six cost nothing. The rule that emerged: pay for what has its own
+solid shape, a hut, a trunk, a machine. Anything thin, repeated, or that is really a surface comes from
+art sheets, code or free libraries.
+
+| Element | How | Cost |
+|---|---|---|
+| Terrain, water, mist, light | Shaders | Free |
+| Fifteen plants, banners | Cut out of the art sheets, as cards that sway | Free |
+| Boardwalk, posts, lanterns | Geometry by code | Free |
+| Hut, silo, pine, twisted tree | Tripo, one image each | 120 credits each |
+| Six pines from one pine | A Blender script that bends, twists and rescales | Free |
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/swamp-asset-sheets.jpg"
+  poster="/_static/blogs/game-art-toolbox/swamp-asset-sheets.jpg"
+  width={1800}
+  height={596}
+  alt="Two art sheets on dark backgrounds. On the left, a grid of bog plants: reeds, grasses, heather, cotton grass, moss mounds and water lilies. On the right, twelve separate pine branches with needles, some with cones or moss, each with its stem on the left."
+  caption="Two of the sheets. A script separates each element with a transparent background; the pine branches become the tree's foliage."
+/>
+
+The pine is the best example of not accepting a generated model whole. A 3D generator does wood well and
+needles badly: the foliage came out as solid slabs. So the model keeps only its trunk, and the crown is
+rebuilt from those cut-out branches. I first tried to tell foliage from bark by texture colour, and that
+recognised about a fifth of it. What worked was geometry: find the trunk's axis height by height, since
+the trunk curves, and discard everything far from it.
+
+## Measuring what the agent can't see
+
+This is the part I'd keep if I lost everything else.
+
+The agent reviews its own work by launching the game, capturing chosen moments and looking at the
+images. That works for anything static. It can't see motion, and for three rounds I kept saying the pine
+needles "each reflect light on their own" while it tuned lighting and colour variance against still
+frames. Nothing changed, because none of it was the cause.
+
+So we stopped guessing and measured. The game saves a burst of fourteen consecutive frames, and a small
+script computes, per pixel, the second difference in time:
+
+```text
+flicker(x) = mean over t of | I(x, t−1) − 2·I(x, t) + I(x, t+1) |
+```
+
+Smooth motion nearly cancels out. A point that switches on and off does not.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/pine-flicker-map.jpg"
+  poster="/_static/blogs/game-art-toolbox/pine-flicker-map.jpg"
+  width={1280}
+  height={1320}
+  alt="A two-by-two comparison. Top row: a pine tree before and after the fix, with sharp speckled needles on the left and softer needle clumps on the right. Bottom row: the flicker map of each. On the left the entire crown glows red; on the right it is almost entirely dark."
+  caption="Top: the pine before and after. Bottom: the flicker map of each, where red is what shimmers."
+/>
+
+The crown scored 8.1 against 0.6 for the plants around it. Turning off shadows and ambient occlusion
+didn't move the number. Then a sweep showed something odd: a heavy blur on the branch image changed
+neither the number nor the picture. The filter wasn't running.
+
+The branch image had been imported without mipmaps. Mipmaps are a low-pass filter computed in advance,
+each level the previous one averaged and halved. Without them the image was being sampled far below its
+frequency, so every needle turned into noise the moment the branch moved. Worse, the earlier fixes all
+asked for "the blurred version" of that image, which didn't exist, and failed silently.
+
+| | Crown flicker |
+|---|---|
+| Before | 8.1 |
+| With mipmaps | 2.2 |
+| Plus a mild low-pass and less branch agitation | 1.6 |
+
+Forty-five other images had the same problem. The low-pass filter I'd been asking for was the right
+answer all along; it was already there and not doing anything. When a fix "isn't noticeable" twice in a
+row, stop tuning it and check that it's running.
+
+## Erasing the seam
+
+The last problem was objects that looked placed on the ground. My first attempt added mounds and roots
+around their bases, which only added more objects with seams of their own.
+
+The standard answer is to let the object take the ground's colour near the contact, with an irregular
+edge. Engines usually capture the terrain into textures for this. Mine didn't need to, because the
+terrain is a formula. It lives in one shared shader file, and any material can ask it what height and
+colour the ground has at a point.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/ground-blending.jpg"
+  poster="/_static/blogs/game-art-toolbox/ground-blending.jpg"
+  width={1600}
+  height={450}
+  alt="The same rock on grass beside a pond, twice. On the left the rock has a hard outline against the grass. On the right its lower half and top fade into the grass colour, so it looks half buried."
+  caption="Without and with blending. The rock asks the terrain what colour it is underneath."
+/>
+
+## How it's organised
+
+```text
+docs/         toolbox, two recipes (effects, scenes), the journal, captures
+art_source/   concept art and one sheet per character, spell and scene
+assets/       what the engine loads: models, cut-outs, families of variants
+scenes/       Godot scenes
+scripts/      game code
+shaders/      including the shared wind and ground files
+tools/        Tripo client, sheet cutter, Blender scripts, capture loop, flicker meter
+visor/        a small Next.js viewer to browse all of it
+```
+
+The documents matter as much as the code. A chat forgets; the repo doesn't. The toolbox says which
+technique fits each element, the recipes say how, and the journal says why, including the wrong turns.
+Each scene and spell also has a sheet tracing every element back to the concept it came from.
+
+Versioning is unfinished. The first commit is 725 MB, with 417 binaries in Git LFS, and one more level
+would pass the free quota. The plan is a small S3 bucket for the heavy files, stored under their SHA-256,
+and a manifest in git listing path, size and hash. That way each commit still knows exactly which
+binaries belong to it. I haven't built it yet.
+
+## What this doesn't show
+
+There is no game here yet. There's no second character, so I haven't confirmed that two models share a
+skeleton and animations, which the whole animation budget depends on. Mixamo is still an untested
+fallback. There's no sound, no music, no interface and no measured performance for the swamp. The
+enemies are copies of the hero.
+
+## What I took from this
+
+- **Direct systems, not pictures.** A recipe I can repeat is worth more than one good image.
+- **Uniform or abrupt.** Almost every "it looks fake" reduced to one of those two.
+- **Variation at two scales.** Convolved noise, with one wide kernel and one short.
+- **Measure motion.** If your reviewer can't see it, give it a number.
+- **Check the filter is running** before tuning it a third time.
+- **Don't accept a generated asset whole.** Keep the part the generator does well and rebuild the rest.
