@@ -513,6 +513,51 @@ float t = 1.0 - smoothstep(0.0, banda, punto.y - h + irregular);
 ALBEDO = mix(propio, suelo, t);
 ```
 
+## What's on screen today
+
+Everything above is process. This is what it adds up to, captured from the running game with the help
+text switched off. Nothing here is a mock-up or a render.
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/game-morning-and-dusk.jpg"
+  poster="/_static/blogs/game-art-toolbox/game-morning-and-dusk.jpg"
+  width={1808}
+  height={506}
+  alt="The same swamp from above, twice. On the left in cool morning light: green islets, dark blue pools, a plank boardwalk, a hut on stilts and a silo. On the right at dusk: the same scene in warm ochre and violet, with mist over near-black water and lit lanterns."
+  caption="The swamp in the morning and at dusk. One key switches between them: three lights and a subtle colour grade, no change to any asset."
+/>
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/game-swamp-close-ups.jpg"
+  poster="/_static/blogs/game-art-toolbox/game-swamp-close-ups.jpg"
+  width={1808}
+  height={1020}
+  alt="Four close-ups of the swamp. Top left: the hut on stilts beside the boardwalk, with a pine in front and the silo behind. Top right: the hero standing on the boardwalk among shrubs and heather. Bottom left: the boardwalk crossing misty water at dusk, with posts, a lantern and a dark banner. Bottom right: the crown of a pine over a pond, needle branches spread in tiers with the water visible between them."
+  caption="Zoomed in. The pine's crown, bottom right, is the cut-out branches from the art sheet hung on a generated trunk."
+/>
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/game-lightning-three-moments.jpg"
+  poster="/_static/blogs/game-art-toolbox/game-lightning-three-moments.jpg"
+  width={1936}
+  height={360}
+  alt="Three moments of the chain lightning spell in a swamp clearing. Left: the caster holding a violet sphere with arcs around it. Centre: a thin, uneven violet bolt running from the caster's hand to one enemy and chaining to a second, with sparks and damage numbers. Right: after the bolt, small arcs still crawling over both enemies, cracked glowing tiles under them and a few sparks falling."
+  caption="Three of the four phases of the lightning: the charge, the body and the residue."
+/>
+
+<AnimatedFigure
+  src="/_static/blogs/game-art-toolbox/game-combat.jpg"
+  poster="/_static/blogs/game-art-toolbox/game-combat.jpg"
+  width={1936}
+  height={360}
+  alt="Three moments of combat in the swamp clearing. Left: blue glowing tiles showing where the hero can move, a gold path across them, and two enemies on red tiles. Centre: the wind spell, a pale green crescent leaving the caster with mist around it. Right: a melee hit, the enemy flashing white and knocked back, with a damage number above."
+  caption="Movement range and path, the wind arc, and a melee hit with its flash and knock-back."
+/>
+
+It's a test board dropped into a clearing, with one hero and two copies of him as enemies. But moving,
+attacking and both spells work there without a single change to the combat code, because the scene and
+the combat don't know about each other.
+
 ## How it's organised
 
 ```text
